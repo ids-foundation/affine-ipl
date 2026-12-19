@@ -6,14 +6,14 @@ use affine_ipl::{
         ckd::{Error as CkdError, ReadRecord, Volume},
         elf::{NucleusPlan, PlanError},
     },
-    protocol::{SysModule, ZXFL_MODULES_MAX},
+    protocol::{COMMAND_LINE_MAX, SysModule, ZXFL_MODULES_MAX},
 };
 use core::{ptr, slice, str};
 
 use super::{Stop, arch};
 
 const PAGE_BYTES: u64 = 4096;
-const COMMAND_BYTES: usize = 512;
+const COMMAND_BYTES: usize = COMMAND_LINE_MAX + 1;
 const MIN_STORAGE: u64 = 2 << 20;
 const MAX_STORAGE: u64 = 16 << 40;
 const NUCLEUS: &str = "CORE.ZXF.NUCLEUS";

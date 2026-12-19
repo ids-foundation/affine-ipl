@@ -14,6 +14,15 @@ pub const ZXFL_LOADER_MINOR: u16 = 0;
 pub const ZXFL_MEM_MAP_MAX: usize = 16;
 pub const ZXFL_CPU_MAP_MAX: usize = 768;
 pub const ZXFL_MODULES_MAX: usize = 16;
+
+/// The longest command line the loader hands over, without its NUL
+/// terminator. It is the first line of the parmfile; Stage 2 reads at most
+/// 512 bytes and stops the IPL when no line end or NUL lies within them.
+pub const COMMAND_LINE_MAX: usize = 511;
+
+/// Keys of the command line words Stage 2 consumes itself. With the nucleus's
+/// own `afn.` namespace they are not passed on to the root task.
+pub const LOADER_PARAMETERS: [&str; 2] = ["sysmodule", "syssize"];
 pub const ZXFL_LOWCORE_PHYS: u64 = 0x0;
 
 bitflags! {
@@ -331,6 +340,7 @@ pub enum ProtocolValidationError {
     MissingLowcore,
     InvalidLowcore,
     InvalidOptionalDataAddress,
+    CommandLineTooLong,
     MemoryMapLengthMismatch,
     InvalidMemoryRegion,
     OverlappingMemoryRegions,
@@ -672,6 +682,9 @@ impl Protocol {
         }
 
         let command_line = if self.flags.contains(ProtocolFlags::CMDLINE) {
+            if self.cmdline_len as usize > COMMAND_LINE_MAX {
+                return Err(ProtocolValidationError::CommandLineTooLong);
+            }
             let length = (self.cmdline_len as u64)
                 .checked_add(1)
                 .ok_or(ProtocolValidationError::InvalidOptionalDataAddress)?;
@@ -769,7 +782,7 @@ const _: () = {
 #[cfg(test)]
 mod tests {
     use super::{
-        CpuInfo, CpuState, MemRegion, MemType, Protocol, ProtocolFlags, ProtocolValidationError,
+        COMMAND_LINE_MAX, CpuInfo, CpuState, MemRegion, MemType, Protocol, ProtocolFlags, ProtocolValidationError,
         ZXFL_CPU_MAP_MAX, ZXFL_MAGIC, ZXFL_VERSION_4,
     };
     use affine_uf::address::{Hhdm, PhysAddr, PhysRange, VirtAddr};
@@ -865,6 +878,18 @@ mod tests {
             VirtAddr::new(HHDM_OFFSET + 0x4000)
         );
         assert_eq!(validated.validate_memory_map(&memory_map), Ok(()));
+    }
+
+    #[test]
+    fn bounds_the_command_line_by_the_loader_limit() {
+        let mut protocol = valid_protocol();
+        protocol.cmdline_len = COMMAND_LINE_MAX as u32;
+        assert!(protocol.validate(hhdm()).is_ok());
+        protocol.cmdline_len = COMMAND_LINE_MAX as u32 + 1;
+        assert_eq!(
+            protocol.validate(hhdm()).unwrap_err(),
+            ProtocolValidationError::CommandLineTooLong
+        );
     }
 
     #[test]
